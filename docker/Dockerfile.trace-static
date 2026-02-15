@@ -1,0 +1,59 @@
+FROM nvidia/cuda:12.8.0-devel-ubuntu24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    binutils \
+    build-essential \
+    ca-certificates \
+    cmake \
+    curl \
+    git \
+    ninja-build \
+    python3 \
+  && rm -rf /var/lib/apt/lists/*
+
+# cuDNN 9 packages for CUDA 12 (including static archive package).
+# The CUDA 12.8 devel base image already ships NVIDIA apt sources.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+      cuda-nsight-systems-12-8 \
+      libcudnn9-cuda-12 \
+      libcudnn9-dev-cuda-12 \
+      libcudnn9-static-cuda-12 \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace/cutlass
+COPY . /workspace/cutlass
+
+RUN chmod +x /workspace/cutlass/docker/scripts/*.sh
+
+ARG CUTLASS4_REF=cutlass4
+ARG CUTLASS3_REF=v3.9.2
+ENV CMAKE_CUDA_ARCHITECTURES=80;86;89
+
+RUN /workspace/cutlass/docker/scripts/build_both_versions.sh \
+      /workspace/cutlass \
+      "${CUTLASS4_REF}" \
+      "${CUTLASS3_REF}"
+
+RUN set -eux; \
+    for app in /workspace/cutlass/bin/version/4/*; do \
+      base="$(basename "${app}")"; \
+      ln -sf "${app}" "/usr/local/bin/${base}"; \
+      ln -sf "${app}" "/usr/local/bin/cutlass4_${base}"; \
+    done; \
+    for app in /workspace/cutlass/bin/version/3/*; do \
+      base="$(basename "${app}")"; \
+      ln -sf "${app}" "/usr/local/bin/cutlass3_${base}"; \
+    done
+
+ENV PATH=/usr/local/bin:/usr/local/cuda/bin:${PATH}
+
+RUN test -n "$(find /workspace/cutlass/bin/version/4 -maxdepth 1 -type f -executable | head -n 1)" \
+ && test -n "$(find /workspace/cutlass/bin/version/3 -maxdepth 1 -type f -executable | head -n 1)" \
+ && ncu --version >/dev/null \
+ && nsys --version >/dev/null
+
+ENV CUTLASS_BIN_V4=/workspace/cutlass/bin/version/4
+ENV CUTLASS_BIN_V3=/workspace/cutlass/bin/version/3

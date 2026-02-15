@@ -43,6 +43,91 @@ To get started quickly - please refer :
   - [CUTLASS C++ Quick Start Guide](https://docs.nvidia.com/cutlass/latest/media/docs/cpp/quickstart.html).
   - [CuTe DSL Quick Start Guide](https://docs.nvidia.com/cutlass/latest/media/docs/pythonDSL/quick_start.html).
 
+# CUTLASS Trace Repo Layout
+
+This repository is organized for a standalone, multi-version Ampere suite flow:
+
+- `cutlass4` branch: CUTLASS 4.4 lineage.
+- `cutlass3` branch: CUTLASS 3.9.2 lineage (from tag `v3.9.2`).
+- `trace_apps/src/`: deprecated.
+- `trace_apps/ampere_suite/ampere_dirs.txt`: source list of Ampere examples to ingest.
+- `docker/scripts/prepare_ampere_suite.sh`: copies Ampere examples and filters to TensorCore+async-capable apps.
+- `docker/Dockerfile.trace-static`: builds both versions and precompiles the suite.
+- `bin/version/4/`, `bin/version/3/`: static-linked suite binaries per version.
+
+Ampere acceptance check used by suite prep:
+
+- Tensor Core signal: `OpClassTensorOp` or SM80 MMA atom usage.
+- Async-copy signal: explicit `cp_async`/`MainloopSm80CpAsync` or SM80 multistage (`NumStages >= 2`).
+
+Default CUDA architectures:
+
+- `CMAKE_CUDA_ARCHITECTURES=80;86;89`
+
+## Build Both Versions In Docker
+
+```bash
+docker build -f docker/Dockerfile.trace-static -t cutlass-trace:cuda12.8 .
+```
+
+No manual compile is needed after image build. The image already contains all accepted Ampere suite apps for both versions.
+
+## List And Run Suite Apps
+
+List precompiled apps in container:
+
+```bash
+docker run --rm --gpus all cutlass-trace:cuda12.8 bash -lc 'ls -1 /workspace/cutlass/bin/version/4'
+docker run --rm --gpus all cutlass-trace:cuda12.8 bash -lc 'ls -1 /workspace/cutlass/bin/version/3'
+```
+
+Run examples:
+
+```bash
+docker run --rm --gpus all cutlass-trace:cuda12.8 14_ampere_tf32_tensorop_gemm --help
+docker run --rm --gpus all cutlass-trace:cuda12.8 cutlass4_14_ampere_tf32_tensorop_gemm --m=2048 --n=2048 --k=2048 --iterations=20
+docker run --rm --gpus all cutlass-trace:cuda12.8 cutlass3_14_ampere_tf32_tensorop_gemm --m=2048 --n=2048 --k=2048 --iterations=20
+```
+
+Alias rule in container:
+
+- Version 4 aliases: `<example_id>_*` (for example `14_ampere_tf32_tensorop_gemm`)
+- Version-pinned aliases: `cutlass4_<example_id>_*` and `cutlass3_<example_id>_*`
+
+## Profile Kernels (Nsight Compute)
+
+```bash
+bash docker/scripts/profile_ncu.sh cutlass4_14_ampere_tf32_tensorop_gemm --m=2048 --n=2048 --k=2048 --iterations=5
+```
+
+Default host report path:
+
+- `cutlass/profiles/ncu/cutlass_profile.ncu-rep`
+
+## Profile Timelines (Nsight Systems)
+
+```bash
+bash docker/scripts/profile_nsys.sh cutlass4_14_ampere_tf32_tensorop_gemm --m=2048 --n=2048 --k=2048 --iterations=5
+```
+
+Default host report path:
+
+- `cutlass/profiles/nsys/cutlass_profile.nsys-rep`
+
+If you build with another image tag, set `CUTLASS_TRACE_IMAGE`.
+Output dirs can be overridden with `CUTLASS_NCU_OUT_DIR` and `CUTLASS_NSYS_OUT_DIR`.
+
+## Build Both Versions On Host
+
+```bash
+bash docker/scripts/build_both_versions.sh "$(pwd)" cutlass4 v3.9.2
+```
+
+Outputs:
+
+- `bin/version/4`
+- `bin/version/3`
+
 # What's New in CUTLASS 4.4
 
 ## CuTe DSL
